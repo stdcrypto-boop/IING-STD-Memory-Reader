@@ -4,10 +4,10 @@ import java.util.*;
 import java.nio.*;
 import java.nio.charset.StandardCharsets;
 final class ExFatVolume {
- final UsbDisk disk; final long start,total,fat,heap,clusters,root; final int bps,spc;
+ final BlockDevice disk; final long start,total,fat,heap,clusters,root; final int bps,spc;
  static long u32(byte[] b,int p){return FatVolume.u32(b,p);}
  static long u64(byte[] b,int p){return ByteBuffer.wrap(b,p,8).order(ByteOrder.LITTLE_ENDIAN).getLong();}
- ExFatVolume(UsbDisk d,long start,byte[] b)throws IOException{
+ ExFatVolume(BlockDevice d,long start,byte[] b)throws IOException{
  disk=d;this.start=start;
  if(!new String(b,3,8,StandardCharsets.US_ASCII).equals("EXFAT   ")||FatVolume.u16(b,510)!=0xaa55)throw new IOException("Not exFAT");
  int shift=b[108]&255,cs=b[109]&255;if(shift<9||shift>12||cs>25-shift)throw new IOException("Invalid exFAT shifts");
@@ -29,7 +29,23 @@ final class ExFatVolume {
  return new Entry(name.toString(),cluster,size,valid,(FatVolume.u16(set,4)&16)!=0,(set[33]&2)!=0);
  }
 
- static ExFatVolume discover(UsbDisk d)throws IOException{
+ static boolean validBootRegion(BlockDevice disk,long start,long area)throws IOException{
+     if(area<12||start<0||start>disk.blockCount()-12)return false;
+     int size=disk.blockSize(),sum=0;
+     for(int sector=0;sector<11;){
+         int count=Math.min(11-sector,16384/size);
+         byte[] data=disk.read(start+sector,count);
+         for(int i=0;i<data.length;i++){
+             int position=sector*size+i;
+             if(position!=106&&position!=107&&position!=112)sum=Integer.rotateRight(sum,1)+(data[i]&255);
+         }
+         sector+=count;
+     }
+     byte[] checksums=disk.read(start+11,1);
+     for(int off=0;off<size;off+=4)if(u32(checksums,off)!=Integer.toUnsignedLong(sum))return false;
+     return true;
+ }
+ static ExFatVolume discover(BlockDevice d)throws IOException{
  byte[] m=d.read(0,1);ArrayList<Long> starts=new ArrayList<>();starts.add(0L);
  if(FatVolume.u16(m,510)==0xaa55)for(int i=0;i<4;i++){int p=446+i*16;long n=u32(m,p+8),len=u32(m,p+12);if((m[p+4]&255)!=0&&n>0&&len>0&&n<=d.blockCount()-len&&!starts.contains(n))starts.add(n);}
  for(long n:starts){byte[] boot=n==0?m:d.read(n,1);if(new String(boot,3,8,StandardCharsets.US_ASCII).equals("EXFAT   "))return new ExFatVolume(d,n,boot);}

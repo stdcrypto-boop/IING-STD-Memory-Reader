@@ -1,31 +1,57 @@
-# IING STD Memory Reader
+# IING-STD Memory Reader Pro
 
-## Source status
-- Read-only USB BOT (READ CAPACITY and READ only); stop on transport failure.
-- FAT12/16/32 and exFAT browsing, primary/backup boot discovery, optional manual partition offset.
-- Folder search, category filters, photo preview, file export and recursive folder export.
-- JPEG and sector-aligned video carving; separate suggested checkpoints, not automatic resume.
-- Saved-file gallery using external viewers, cancellation, low battery guard, custom icon.
+## Candidate 0.2 — 2026-12-01
 
-## Known limitations
-- Latest push build and unit tests not verified; commit workflow lookup returned no PR runs.
-- No automatic BOT reset/reconnect or bad-sector skipping. Transport failure does not prove media damage.
-- Checkpoints are not bound to card identity and may duplicate files or miss incomplete candidates.
-- JPEG max 16 MiB; video max 256 MiB; fragmented files may not recover.
-- Folder export requires Android 10+, omits empty folders, stops on error, sanitizes names.
-- Backup boot discovery is limited; GPT and complete exFAT boot checksum validation absent.
-- OS mounting is outside app control. Never format original media.
+Baseline f64a839 is preserved in branch `backup-before-pro`. Development and
+physical acceptance are on `memory-reader-pro`; the default branch stays at the
+previous version during hardware validation.
 
-## Release gates
-1. Verify latest push Actions build and unit tests.
-2. Test FAT12/16/32 and exFAT fixtures.
-3. Test normal USB attach and permission.
-4. Test detach and cancellation.
-5. Test folder copy and nested paths.
-6. Test saved gallery and playback.
-7. Test checkpoint resume on expendable card.
-8. Verify backup boot discovery.
-9. Compare exported files with known hashes.
-10. Test APK on actual Android device before release.
+- The app detects USB SCSI Bulk-Only readers on attach and resume. Direct
+  access is user-selected, uses USB host permissions, and runs without root
+  or network permissions. The SCSI allowlist contains only READ CAPACITY,
+  READ and REQUEST SENSE. BOT recovery is bounded, and reset/clear-halt
+  control transfers do not write to media. Mounted storage uses a read-grant
+  document tree and is never reformatted or repaired by the app.
+- Direct browsing checks MBR, logical partitions, GPT header/table CRCs,
+  filesystem geometry, and FAT/exFAT boot fallback. NTFS browsing covers
+  plain unnamed streams through a bounded MFT index, including resident and
+  fragmented non-resident data. Direct access exposes the first supported
+  volume; a known LBA can be chosen via the advanced command.
+- USB browsing recycles visible rows, requests bounded thumbnails, and reads
+  directly into Android photo/video decoders. Source and destination copies
+  are separate; Decoder support varies with device and codec.
+- Copy one item, a selection, or a recursive tree. Output goes to internal
+  Download/IING STD Memory Reader using pending MediaStore rows with size
+  and SHA-256 read-back before publication. Interrupted partial files are
+  deleted; successful files remain. A stopped raw batch can continue at file
+  boundaries while the same source session is open.
+- Sector scans carve JPEG and supported contiguous 3GP/MP4/AVI/MPEG data.
+  Confirmed SCSI medium errors have limited retries. Unreadable regions are
+  skipped during carving and are never filled with zeros to fabricate a
+  valid file. Invalid transport stops the scan. Checkpoints are suggestions
+  and require confirming the same media.
+- Synthetic disk-image tests exercise FAT12, FAT16 with mirrored chains,
+  FAT32 on GPT, exFAT and NTFS resident/fragmented copy. Corrupt and truncated
+  destination fixtures must fail verification. The candidate targets Android
+  10–16.
 
-Never test first on irreplaceable media.
+## Physical checks pending
+
+Test attach, permission/detach, photo thumbnails, MP4 playback, a multi-file
+verified copy, and safe cancel/resume on expendable media first. For a card
+that Android asks to format, leave the card unchanged, dismiss the Android
+prompt, and try direct USB access. Compare recovered media with known hashes
+and play entire files before trusting them. SHA-256 verifies the destination
+matches bytes read, while actual decoding/playback verifies media usability.
+
+## Limits
+
+Direct USB currently supports SCSI BOT on LUN 0 and 512–4096 B logical blocks.
+UAS-only bridges are outside the transport limit. Direct NTFS skips encrypted,
+compressed and extended attribute-list data and caps the MFT index at 200,000
+records. Codec support depends on Android; exported files can use another
+player. Carving cannot reliably reconstruct fragmentation, overwritten data,
+or unsupported formats. MediaStore does not represent copied empty folders.
+No automatic resume across detach or process restart. Hardware compatibility,
+transfer speed, heat and long-session stability are pending on the Redmi
+Note 13 Pro Plus.

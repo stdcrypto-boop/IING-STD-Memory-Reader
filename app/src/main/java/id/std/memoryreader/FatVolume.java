@@ -1,10 +1,10 @@
 package id.std.memoryreader;
 import java.io.*;
 final class FatVolume {
- final UsbDisk disk; final long start,total,fat,data,clusters,rootSector,rootCluster; final int spc,bps,rootEntries; final long fatSize; final int fatCopies,activeFat; final boolean mirrored; final boolean fat32,fat12; private long cachedFat=-1; private byte[] fatCache;
+ final BlockDevice disk; final long start,total,fat,data,clusters,rootSector,rootCluster; final int spc,bps,rootEntries; final long fatSize; final int fatCopies,activeFat; final boolean mirrored; final boolean fat32,fat12; private long cachedFat=-1; private byte[] fatCache;
  static int u16(byte[] b,int p){return (b[p]&255)|((b[p+1]&255)<<8);}
  static long u32(byte[] b,int p){return (long)u16(b,p)|((long)u16(b,p+2)<<16);}
- static FatVolume discover(UsbDisk d)throws IOException{
+ static FatVolume discover(BlockDevice d)throws IOException{
  byte[] b=d.read(0,1);try{return new FatVolume(d,0,d.blockCount(),b);}catch(InvalidVolume e){}
  boolean mbr=u16(b,510)==0xaa55;
  if(mbr)for(int i=0;i<4;i++){int p=446+i*16;int type=b[p+4]&255;if(type==0||type==0xee)continue;
@@ -13,7 +13,7 @@ final class FatVolume {
  } for(long start:new long[]{0,63,128,2048,4096,8192}){long len=d.blockCount()-start;if(len<=6)continue;try{return new FatVolume(d,start,len,d.read(start,1));}catch(InvalidVolume e){}try{FatVolume v=new FatVolume(d,start,len,d.read(start+6,1));if(v.fat32)return v;}catch(InvalidVolume e){}}throw new InvalidVolume("FAT12/16/32 tidak ditemukan pada lokasi utama atau cadangan; exFAT belum didukung");
  }
  static final class InvalidVolume extends IOException{InvalidVolume(String s){super(s);}}
- FatVolume(UsbDisk d,long start,long limit,byte[] b)throws IOException{
+ FatVolume(BlockDevice d,long start,long limit,byte[] b)throws IOException{
  disk=d;this.start=start;bps=u16(b,11);spc=b[13]&255;int reserved=u16(b,14),copies=b[16]&255;rootEntries=u16(b,17);
  long t=u16(b,19);total=t!=0?t:u32(b,32);long f=u16(b,22);long fs=f!=0?f:u32(b,36);
  if(u16(b,510)!=0xaa55||bps!=d.blockSize()||spc==0||spc>128||(spc&(spc-1))!=0||reserved==0||copies<1||copies>2||fs==0||total==0||total>limit)throw new InvalidVolume("Invalid FAT geometry");
