@@ -31,6 +31,11 @@ public class MainActivity extends Activity {
          int[] count={0,0};
          activeBatch=batch;
          try{batch.work.run(count);remainingBatch=null;showCopySummary(count);}
+         catch(InterruptedIOException stopped){
+             if(device==null||batch.source!=files)throw stopped;
+             String summary="Dijeda • "+batch.complete.size()+" file terverifikasi • "+count[1]+" gagal";
+             runOnUiThread(()->{if(!closed)status.setText(summary);});
+         }
          finally{activeBatch=null;}
      });
  }
@@ -65,8 +70,13 @@ public class MainActivity extends Activity {
  TextView access=new TextView(this);access.setText("Kartu sumber • hanya baca");access.setTextColor(0xff9cb9c5);l.addView(access);
  status=new TextView(this);status.setTextColor(-1);status.setText("Hubungkan card reader OTG. Mode hanya baca.");l.addView(status);
  scan=new Button(this);scan.setText("Hubungkan & baca memori");l.addView(scan);scan.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Buka kartu memori").setItems(new String[]{"Penyimpanan Android","Akses USB langsung"},(d,w)->{if(w==0)normalPicker();else connect();}).show());scan.setOnLongClickListener(v->{choosePartition();return true;});
- Button gallery=new Button(this);gallery.setText("Hasil tersimpan");l.addView(gallery);gallery.setOnClickListener(v->recoveredGallery());recover=new Button(this);recover.setText("Pemulihan mendalam foto / video");l.addView(recover);recover.setOnClickListener(v->confirmRecovery());back=new Button(this);back.setText("Folder sebelumnya");l.addView(back);back.setEnabled(false);back.setOnClickListener(v->{if(!history.isEmpty()){folder=history.pop();search.setText("");browse();}});
- cancel=new Button(this);cancel.setText("Hentikan pembacaan");cancel.setEnabled(false);l.addView(cancel);cancel.setOnClickListener(v->{if(worker!=null)worker.interrupt();});search=new EditText(this);search.setHint("Cari nama file dalam folder");l.addView(search);category=new Spinner(this);category.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Semua","Foto","Video","Musik","Dokumen"}));l.addView(category);Button all=new Button(this);all.setText("Salin isi folder");l.addView(all);all.setOnClickListener(v->{
+ LinearLayout toolsRow=new LinearLayout(this);l.addView(toolsRow);
+ Button gallery=new Button(this);gallery.setText("Hasil tersimpan");toolsRow.addView(gallery,new LinearLayout.LayoutParams(0,-2,1));gallery.setOnClickListener(v->recoveredGallery());recover=new Button(this);recover.setText("Pulihkan foto/video");toolsRow.addView(recover,new LinearLayout.LayoutParams(0,-2,1));recover.setOnClickListener(v->confirmRecovery());back=new Button(this);back.setText("Folder sebelumnya");back.setEnabled(false);back.setOnClickListener(v->{if(!history.isEmpty()){folder=history.pop();search.setText("");browse();}});
+ LinearLayout navRow=new LinearLayout(this);l.addView(navRow);
+ navRow.addView(back,new LinearLayout.LayoutParams(0,-2,1));
+ Button diagnostics=new Button(this);diagnostics.setText("Diagnostik");navRow.addView(diagnostics,new LinearLayout.LayoutParams(0,-2,1));
+ diagnostics.setOnClickListener(v->showDiagnostics());
+ cancel=new Button(this);cancel.setText("Hentikan pembacaan");cancel.setEnabled(false);cancel.setVisibility(View.GONE);l.addView(cancel);cancel.setOnClickListener(v->{if(worker!=null)worker.interrupt();});search=new EditText(this);search.setHint("Cari nama file dalam folder");l.addView(search);category=new Spinner(this);category.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Semua","Foto","Video","Musik","Dokumen"}));l.addView(category);Button all=new Button(this);all.setText("Salin isi folder");l.addView(all);all.setOnClickListener(v->{
  if(busy||files==null||device==null)return;
  long root=folder;
  String dest="Download/IING STD Memory Reader/Folder-"+System.currentTimeMillis();
@@ -80,10 +90,33 @@ public class MainActivity extends Activity {
  l.addView(rows,new LinearLayout.LayoutParams(-1,0,1));setContentView(l);}
 
 
+ void showDiagnostics(){
+     if(busy)return;
+     StringBuilder result=new StringBuilder();
+     for(UsbDevice reader:manager.getDeviceList().values()){
+         result.append(String.format(Locale.ROOT,"USB %04X:%04X%n",reader.getVendorId(),reader.getProductId()));
+         for(int n=0;n<reader.getInterfaceCount();n++){
+             UsbInterface port=reader.getInterface(n);
+             result.append("  Interface ").append(port.getId()).append(" • class ")
+                 .append(port.getInterfaceClass()).append('/').append(port.getInterfaceSubclass())
+                 .append('/').append(port.getInterfaceProtocol()).append('\n');
+         }
+     }
+     if(result.length()==0)result.append("USB belum terdeteksi.\n");
+     if(disk!=null){
+         result.append("Logis: ").append(disk.blockSize()).append(" byte × ").append(disk.blockCount())
+             .append(" blok\nKapasitas: ").append(formatSize(disk.blockCount()*disk.blockSize())).append('\n');
+     }
+     if(files!=null)result.append("Filesystem: ").append(files.type()).append(" • LBA ").append(files.start()).append('\n');
+     result.append("\n").append(status.getText());
+     new AlertDialog.Builder(this).setTitle("Diagnostik kartu").setMessage(result.toString())
+         .setPositiveButton("Tutup",null).show();
+ }
  void normalPicker(){
  if(busy)return;
- if(disk!=null){disk.close();disk=null;}files=null;current.clear();history.clear();clearRows();folder=0;
- Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);try{startActivityForResult(i,71);}catch(Exception e){status.setText("Pemilih penyimpanan Android tidak tersedia");}
+ closeDiskAsync();files=null;current.clear();history.clear();clearRows();folder=0;
+ Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+ i.setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);try{startActivityForResult(i,71);}catch(Exception e){status.setText("Pemilih penyimpanan Android tidak tersedia");}
  }
  @Override protected void onActivityResult(int request,int result,Intent data){
  super.onActivityResult(request,result,data);
@@ -226,7 +259,7 @@ public class MainActivity extends Activity {
  void task(Work work){
      if(busy||closed)return;
      busy=true;selectedButton.setEnabled(false);thumbnailWorker.getQueue().clear();
-     recover.setEnabled(false);cancel.setEnabled(true);search.setEnabled(false);category.setEnabled(false);
+     recover.setEnabled(false);cancel.setEnabled(true);cancel.setVisibility(View.VISIBLE);search.setEnabled(false);category.setEnabled(false);
      scan.setEnabled(false);back.setEnabled(false);rows.setEnabled(false);
      progress.setIndeterminate(true);progress.setVisibility(View.VISIBLE);
      worker=new Thread(()->{
@@ -246,7 +279,7 @@ public class MainActivity extends Activity {
                  if(files==null&&rows.getAdapter()!=null){current.clear();history.clear();folder=0;clearRows();}
                  progress.setVisibility(View.GONE);progress.setIndeterminate(true);
                  busy=false;worker=null;updateSelection();
-                 recover.setEnabled(true);cancel.setEnabled(false);search.setEnabled(true);category.setEnabled(true);
+                 recover.setEnabled(true);cancel.setEnabled(false);cancel.setVisibility(View.GONE);search.setEnabled(true);category.setEnabled(true);
                  scan.setEnabled(true);back.setEnabled(!history.isEmpty());rows.setEnabled(true);
                  resumeCopy.setEnabled(remainingBatch!=null&&remainingBatch.source==files&&device!=null);
              });
@@ -478,7 +511,8 @@ public class MainActivity extends Activity {
      catch(IOException failure){
          count[1]++;
          logFailure(entry.name,failure);
-         if(disk==null||!disk.isReadable())throw failure;
+         if(disk==null||!disk.isReadable())throw new IOException(
+                 count[0]+" file terverifikasi • "+count[1]+" gagal. "+failure.getMessage(),failure);
      }
  }
  void logFailure(String name,IOException failure)throws IOException{

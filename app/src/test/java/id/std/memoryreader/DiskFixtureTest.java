@@ -185,6 +185,28 @@ public class DiskFixtureTest {
         System.arraycopy(runs,0,raw,at+64,runs.length);
     }
 
+    @Test public void scanIsolatesBadSectorsAndDoesNotRetryTheWholeFailedBatch() throws Exception {
+        int[] calls = {0,0};
+        BlockDevice disk = new BlockDevice() {
+            public int blockSize(){return 512;}
+            public long blockCount(){return 40;}
+            public byte[] read(long sector,int count)throws IOException {
+                if(count>1)calls[0]++;else calls[1]++;
+                if(sector<=4&&sector+count>4)throw new UnreadableSector(4,null);
+                byte[] data=new byte[count*512];data[0]=(byte)sector;return data;
+            }
+        };
+        ScanBlocks blocks=new ScanBlocks(disk,40);
+        int skipped=0;
+        for(long sector=0;sector<32;sector++){
+            try{assertEquals((byte)sector,blocks.read(sector)[0]);}
+            catch(BlockDevice.UnreadableSector expected){assertEquals(4L,sector);skipped++;}
+        }
+        assertEquals(1,skipped);
+        assertEquals(1,calls[0]);
+        assertEquals(32,calls[1]);
+    }
+
     @Test(expected=IOException.class) public void rejectsSameSizeCorruption() throws IOException {
         CopyIntegrity copy=new CopyIntegrity(new ByteArrayOutputStream(),3,(done,total)->{});
         copy.write(new byte[]{1,2,3},0,3);

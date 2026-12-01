@@ -63,7 +63,7 @@ final class UsbDisk implements Closeable, BlockDevice {
  if(result!=0||residue!=0||got!=len)throw new IOException("Transfer SCSI tidak lengkap");
  if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Dibatalkan");
  return data;
- }catch(ScsiFailure e){throw e;}catch(IOException|RuntimeException e){failed=true;throw e;}
+ }catch(ScsiFailure|InterruptedIOException e){throw e;}catch(IOException|RuntimeException e){failed=true;throw e;}
  }
  private static final class ScsiFailure extends IOException { ScsiFailure() { super("SCSI command failed"); } }
  synchronized boolean isReadable(){return !closed&&!failed;}
